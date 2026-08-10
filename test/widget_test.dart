@@ -1,30 +1,30 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// Smoke test for the diary app.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:patterngeeks_diary_lite/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Log sheet opens with category chips', (WidgetTester tester) async {
+    // Storage reads shared_preferences on startup — start empty.
+    SharedPreferences.setMockInitialValues({});
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(const DiaryApp());
+    // Let the initial async load of entries settle.
+    await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    // Empty state is shown before anything is logged.
+    expect(find.text('Nothing logged yet'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // Tapping the Log FAB opens the "Log Symptom / Note" sheet.
+    await tester.tap(find.widgetWithText(FloatingActionButton, 'Log'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Log Symptom / Note'), findsOneWidget);
+    // The symptom-category chips are present.
+    expect(find.widgetWithText(ChoiceChip, 'seizure'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'medication'), findsOneWidget);
   });
 }

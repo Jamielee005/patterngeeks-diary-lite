@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/diary_entry.dart';
 
+/// Local persistence for diary entries. Backed by shared_preferences (one
+/// JSON blob under [_storageKey]) — the lite counterpart to flutter-demo's
+/// sqflite EventStore. All reads return entries newest-first.
 class DiaryStorageService {
   static const _storageKey = 'diary_entries';
 
@@ -14,7 +17,7 @@ class DiaryStorageService {
     final entries = decoded
         .map((e) => DiaryEntry.fromJson(e as Map<String, dynamic>))
         .toList();
-    entries.sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    _sortNewestFirst(entries);
     return entries;
   }
 
@@ -27,8 +30,25 @@ class DiaryStorageService {
   Future<List<DiaryEntry>> addEntry(DiaryEntry entry) async {
     final entries = await loadEntries();
     entries.add(entry);
+    _sortNewestFirst(entries);
     await saveEntries(entries);
-    entries.sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    return entries;
+  }
+
+  /// Overwrites the note/category of an existing entry in place, matched by
+  /// id. When it was logged (dateTime) is never changed by an edit — editing
+  /// the text shouldn't silently move when the moment happened.
+  Future<List<DiaryEntry>> updateEntry(DiaryEntry entry) async {
+    final entries = await loadEntries();
+    final index = entries.indexWhere((e) => e.id == entry.id);
+    if (index != -1) {
+      entries[index] = entries[index].copyWith(
+        note: entry.note,
+        category: entry.category,
+      );
+    }
+    _sortNewestFirst(entries);
+    await saveEntries(entries);
     return entries;
   }
 
@@ -37,5 +57,9 @@ class DiaryStorageService {
     entries.removeWhere((e) => e.id == id);
     await saveEntries(entries);
     return entries;
+  }
+
+  void _sortNewestFirst(List<DiaryEntry> entries) {
+    entries.sort((a, b) => b.dateTime.compareTo(a.dateTime));
   }
 }
