@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
-import 'screens/diary_screen.dart';
+import 'screens/journal_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
-  runApp(const DiaryApp());
+  runApp(const JournalApp());
 }
 
-class DiaryApp extends StatelessWidget {
-  const DiaryApp({super.key});
+class JournalApp extends StatelessWidget {
+  const JournalApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PatternGeeks Diary',
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF16213E),
-        useMaterial3: true,
-      ),
-      home: const DiaryScreen(),
+      title: 'PatternGeeks Journal',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: ThemeMode.system,
+      home: const JournalScreen(),
     );
   }
 }

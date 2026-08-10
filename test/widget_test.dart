@@ -1,30 +1,39 @@
-// Smoke test for the diary app.
+// Smoke tests for the wellness journal.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:patterngeeks_diary_lite/main.dart';
+import 'package:patterngeeks_diary_lite/widgets/check_in_sheet.dart';
 
 void main() {
-  testWidgets('Log sheet opens with category chips', (WidgetTester tester) async {
-    // Storage reads shared_preferences on startup — start empty.
+  testWidgets('Empty journal invites a first check-in', (tester) async {
     SharedPreferences.setMockInitialValues({});
 
-    await tester.pumpWidget(const DiaryApp());
-    // Let the initial async load of entries settle.
+    await tester.pumpWidget(const JournalApp());
     await tester.pumpAndSettle();
 
-    // Empty state is shown before anything is logged.
-    expect(find.text('Nothing logged yet'), findsOneWidget);
+    expect(find.text('Your journal is quiet'), findsOneWidget);
+    expect(find.text('Add your first check-in'), findsOneWidget);
+  });
 
-    // Tapping the Log FAB opens the "Log Symptom / Note" sheet.
-    await tester.tap(find.widgetWithText(FloatingActionButton, 'Log'));
+  testWidgets('Check-in sheet opens with kind picker and event categories',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const JournalApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Log Symptom / Note'), findsOneWidget);
-    // The symptom-category chips are present.
-    expect(find.widgetWithText(ChoiceChip, 'seizure'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'medication'), findsOneWidget);
+    // Open the composer via the Check in FAB.
+    await tester.tap(find.text('Check in'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CheckInSheet), findsOneWidget);
+    // Kind picker present.
+    expect(find.text('Sleep'), findsWidgets);
+    expect(find.text('Feeling'), findsWidgets);
+    // Default kind is "Moment" (event) — its category chips are shown.
+    expect(find.text('seizure'), findsOneWidget);
+    expect(find.text('fever'), findsOneWidget);
   });
 }
