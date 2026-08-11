@@ -35,6 +35,19 @@ const Duration motionSlow = Duration(milliseconds: 420);
 const Curve motionEase = Curves.easeOutCubic;
 const Curve motionEmphasized = Cubic(0.2, 0.0, 0.0, 1.0);
 
+/// Minimum comfortable touch target. Below this, controls are hard to hit and
+/// fail accessibility guidance (WCAG 2.5.5 / platform minimums ≈ 44–48pt).
+const double kMinTapTarget = 48;
+
+/// Motion that honours the OS "reduce motion" setting. When the user has asked
+/// for less movement, animated durations collapse to zero so transitions cut
+/// instantly instead of sliding — the layout is identical, only the motion is
+/// removed. Read via `context.motion(motionBase)`.
+extension MotionX on BuildContext {
+  bool get reduceMotion => MediaQuery.maybeOf(this)?.disableAnimations ?? false;
+  Duration motion(Duration d) => reduceMotion ? Duration.zero : d;
+}
+
 /// Semantic color palette. Two instances ([light]/[dark]) express the same
 /// roles; widgets never hard-code a hex value. Per-kind accents are muted on
 /// purpose — this is a calm space, not a dashboard of alarms.
@@ -88,7 +101,10 @@ class AppColors extends ThemeExtension<AppColors> {
     hairline: Color(0xFFE7E9EF),
     textPrimary: Color(0xFF171B22),
     textSecondary: Color(0xFF545C6B),
-    textMuted: Color(0xFF8A929F),
+    // Darkened from 0xFF8A929F so small label text clears WCAG AA (4.5:1) on
+    // both the surface *and* the slightly-tinted bg — the old value measured
+    // 3.14:1 on white, and 0xFF6B7280 dipped to 4.43:1 on bg.
+    textMuted: Color(0xFF616C7A),
     accent: Color(0xFF5566E6),
     accentSoft: Color(0x1A5566E6),
     event: Color(0xFFE06B57),
@@ -107,7 +123,9 @@ class AppColors extends ThemeExtension<AppColors> {
     hairline: Color(0xFF272E3A),
     textPrimary: Color(0xFFECEFF4),
     textSecondary: Color(0xFFA4AEBD),
-    textMuted: Color(0xFF6C7683),
+    // Lightened from 0xFF6C7683 so small label text clears WCAG AA on the dark
+    // background (the old value measured ~4.0:1).
+    textMuted: Color(0xFF7E8899),
     accent: Color(0xFF8A97FF),
     accentSoft: Color(0x1F8A97FF),
     event: Color(0xFFF08573),

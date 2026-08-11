@@ -15,6 +15,8 @@ class Pressable extends StatefulWidget {
     this.scale = 0.97,
     this.haptic = false,
     this.semanticLabel,
+    this.selected,
+    this.minSize,
   });
 
   final Widget child;
@@ -22,6 +24,15 @@ class Pressable extends StatefulWidget {
   final double scale;
   final bool haptic;
   final String? semanticLabel;
+
+  /// When non-null, exposes a selected state to screen readers (announced as
+  /// "selected"/"not selected") so choice controls aren't distinguished by
+  /// colour alone.
+  final bool? selected;
+
+  /// If set, guarantees the tap target is at least this big in both axes even
+  /// when the visible child is smaller — without changing the child's look.
+  final double? minSize;
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -37,10 +48,27 @@ class _PressableState extends State<Pressable> {
 
   @override
   Widget build(BuildContext context) {
+    Widget child = widget.child;
+    if (widget.minSize != null) {
+      child = Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: widget.minSize!,
+            minHeight: widget.minSize!,
+          ),
+          child: Center(widthFactor: 1, heightFactor: 1, child: widget.child),
+        ),
+      );
+    }
+
     return Semantics(
       button: widget.onTap != null,
+      selected: widget.selected,
       label: widget.semanticLabel,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _set(true),
         onTapUp: (_) => _set(false),
         onTapCancel: () => _set(false),
@@ -52,9 +80,9 @@ class _PressableState extends State<Pressable> {
               },
         child: AnimatedScale(
           scale: _down ? widget.scale : 1.0,
-          duration: motionFast,
+          duration: context.motion(motionFast),
           curve: motionEase,
-          child: widget.child,
+          child: child,
         ),
       ),
     );
@@ -90,7 +118,8 @@ class PrimaryButton extends StatelessWidget {
         onTap: onPressed,
         haptic: true,
         child: Container(
-          height: 54,
+          constraints: const BoxConstraints(minHeight: 54),
+          padding: const EdgeInsets.symmetric(vertical: space12, horizontal: space16),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg,
@@ -145,6 +174,44 @@ class SoftIconBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.3),
       ),
       child: Icon(icon, color: color, size: size * 0.5),
+    );
+  }
+}
+
+/// A round, quiet icon button for headers and navigation — a 48pt tap target
+/// with a soft surface, used for search / calendar / export / back.
+class IconActionButton extends StatelessWidget {
+  const IconActionButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    required this.semanticLabel,
+    this.filledSurface = true,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String semanticLabel;
+  final bool filledSurface;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Pressable(
+      onTap: onTap,
+      haptic: true,
+      semanticLabel: semanticLabel,
+      child: Container(
+        width: kMinTapTarget,
+        height: kMinTapTarget,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: filledSurface ? c.surface : Colors.transparent,
+          shape: BoxShape.circle,
+          border: filledSurface ? Border.all(color: c.hairline) : null,
+        ),
+        child: Icon(icon, size: 20, color: c.textSecondary),
+      ),
     );
   }
 }

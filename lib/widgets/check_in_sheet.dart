@@ -4,30 +4,35 @@ import 'package:uuid/uuid.dart';
 
 import '../models/entry_kind.dart';
 import '../models/journal_entry.dart';
+import '../services/check_in_prefs.dart';
 import '../theme/app_tokens.dart';
 import 'ui.dart';
 
 /// Opens the check-in composer. Pass [existing] to edit, or [initialKind] to
-/// jump straight to a kind. Resolves to the composed [JournalEntry], or null
+/// jump straight to a kind. Pass [prefs] to pre-fill a new entry with the
+/// person's recent choices. Resolves to the composed [JournalEntry], or null
 /// if dismissed.
 Future<JournalEntry?> showCheckIn(
   BuildContext context, {
   JournalEntry? existing,
   EntryKind? initialKind,
+  CheckInPrefs? prefs,
 }) {
   return showModalBottomSheet<JournalEntry>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => CheckInSheet(existing: existing, initialKind: initialKind),
+    builder: (_) =>
+        CheckInSheet(existing: existing, initialKind: initialKind, prefs: prefs),
   );
 }
 
 class CheckInSheet extends StatefulWidget {
-  const CheckInSheet({super.key, this.existing, this.initialKind});
+  const CheckInSheet({super.key, this.existing, this.initialKind, this.prefs});
 
   final JournalEntry? existing;
   final EntryKind? initialKind;
+  final CheckInPrefs? prefs;
 
   bool get isEditing => existing != null;
 
@@ -55,14 +60,18 @@ class _CheckInSheetState extends State<CheckInSheet> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _kind = e?.kind ?? widget.initialKind ?? EntryKind.event;
+    // Smart defaults only ever seed a *new* entry; editing preserves exactly
+    // what was saved. `p` is null while editing so remembered values can't
+    // leak into an existing record.
+    final p = e == null ? widget.prefs : null;
+    _kind = e?.kind ?? widget.initialKind ?? p?.lastKind ?? EntryKind.event;
     _occurredAt = e?.occurredAt ?? DateTime.now();
     _note = TextEditingController(text: e?.note ?? '');
-    _medName = TextEditingController(text: e?.medName ?? '');
-    _category = e?.category ?? kEventCategories.first;
+    _medName = TextEditingController(text: e?.medName ?? p?.lastMedName ?? '');
+    _category = e?.category ?? p?.lastCategory ?? kEventCategories.first;
     _mood = e?.mood;
     _energy = e?.energy;
-    _sleepHours = e?.sleepHours ?? 7.5;
+    _sleepHours = e?.sleepHours ?? p?.lastSleepHours ?? 7.5;
     _sleepDisrupted = e?.sleepDisrupted ?? false;
     _medTaken = e?.medTaken ?? true;
     _noteOpen = (e?.note ?? '').isNotEmpty;
@@ -162,11 +171,11 @@ class _CheckInSheetState extends State<CheckInSheet> {
               _KindPicker(selected: _kind, onSelect: _selectKind),
               const SizedBox(height: space20),
               AnimatedSize(
-                duration: motionBase,
+                duration: context.motion(motionBase),
                 curve: motionEmphasized,
                 alignment: Alignment.topCenter,
                 child: AnimatedSwitcher(
-                  duration: motionBase,
+                  duration: context.motion(motionBase),
                   switchInCurve: motionEase,
                   switchOutCurve: motionEase,
                   transitionBuilder: (child, anim) => FadeTransition(
@@ -234,8 +243,10 @@ class _CheckInSheetState extends State<CheckInSheet> {
         alignment: Alignment.centerLeft,
         child: Pressable(
           onTap: () => setState(() => _noteOpen = true),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: space4),
+          semanticLabel: 'Add a note',
+          child: Container(
+            constraints: const BoxConstraints(minHeight: kMinTapTarget),
+            alignment: Alignment.centerLeft,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -299,9 +310,10 @@ class _KindSegment extends StatelessWidget {
     final c = context.colors;
     return Pressable(
       onTap: onTap,
+      selected: selected,
       semanticLabel: kind.label,
       child: AnimatedContainer(
-        duration: motionFast,
+        duration: context.motion(motionFast),
         curve: motionEase,
         padding: const EdgeInsets.symmetric(vertical: space12, horizontal: space4),
         decoration: BoxDecoration(
@@ -387,8 +399,11 @@ class _SelectChip extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       haptic: true,
+      selected: selected,
+      semanticLabel: label,
+      minSize: kMinTapTarget,
       child: AnimatedContainer(
-        duration: motionFast,
+        duration: context.motion(motionFast),
         padding: const EdgeInsets.symmetric(horizontal: space12, vertical: space8),
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.16) : c.surfaceHigh,
@@ -445,12 +460,15 @@ class _SleepBody extends StatelessWidget {
           children: [
             _StepButton(
               icon: Icons.remove_rounded,
+              semanticLabel: 'Less sleep, half hour',
               onTap: hours > 0 ? () => onHours((hours - 0.5).clamp(0, 14)) : null,
             ),
             Expanded(
-              child: Column(
-                children: [
-                  Text.rich(
+              child: Semantics(
+                label: '$label hours slept',
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
                     TextSpan(children: [
                       TextSpan(
                         text: label,
@@ -468,11 +486,12 @@ class _SleepBody extends StatelessWidget {
                       ),
                     ]),
                   ),
-                ],
+                ),
               ),
             ),
             _StepButton(
               icon: Icons.add_rounded,
+              semanticLabel: 'More sleep, half hour',
               onTap: hours < 14 ? () => onHours((hours + 0.5).clamp(0, 14)) : null,
             ),
           ],
@@ -491,9 +510,10 @@ class _SleepBody extends StatelessWidget {
 }
 
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.icon, this.onTap});
+  const _StepButton({required this.icon, this.onTap, this.semanticLabel});
   final IconData icon;
   final VoidCallback? onTap;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -501,6 +521,7 @@ class _StepButton extends StatelessWidget {
     final enabled = onTap != null;
     return Pressable(
       onTap: onTap == null ? null : () { HapticFeedback.selectionClick(); onTap!(); },
+      semanticLabel: semanticLabel,
       child: Container(
         width: 52,
         height: 52,
@@ -563,6 +584,7 @@ class _FeelingBody extends StatelessWidget {
             for (int v = 1; v <= 5; v++) ...[
               Expanded(
                 child: _EnergyDot(
+                  value: v,
                   filled: energy != null && v <= energy!,
                   color: c.energy,
                   onTap: () { HapticFeedback.selectionClick(); onEnergy(v); },
@@ -595,10 +617,11 @@ class _MoodFace extends StatelessWidget {
     final c = context.colors;
     return Pressable(
       onTap: onTap,
-      semanticLabel: moodLabel(value),
+      selected: selected,
+      semanticLabel: 'Mood ${moodLabel(value).toLowerCase()}',
       child: AnimatedScale(
         scale: selected ? 1.08 : 1.0,
-        duration: motionFast,
+        duration: context.motion(motionFast),
         curve: motionEase,
         child: Column(
           children: [
@@ -633,7 +656,13 @@ class _MoodFace extends StatelessWidget {
 }
 
 class _EnergyDot extends StatelessWidget {
-  const _EnergyDot({required this.filled, required this.color, required this.onTap});
+  const _EnergyDot({
+    required this.value,
+    required this.filled,
+    required this.color,
+    required this.onTap,
+  });
+  final int value;
   final bool filled;
   final Color color;
   final VoidCallback onTap;
@@ -641,14 +670,22 @@ class _EnergyDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // The visible bar stays 12px, but a transparent inset lifts the actual hit
+    // area to a comfortable ~48px so the control is easy to hit and passes
+    // touch-target guidance.
     return Pressable(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: motionFast,
-        height: 12,
-        decoration: BoxDecoration(
-          color: filled ? color : c.hairline,
-          borderRadius: BorderRadius.circular(radiusPill),
+      selected: filled,
+      semanticLabel: 'Energy level $value of 5',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: AnimatedContainer(
+          duration: context.motion(motionFast),
+          height: 12,
+          decoration: BoxDecoration(
+            color: filled ? color : c.hairline,
+            borderRadius: BorderRadius.circular(radiusPill),
+          ),
         ),
       ),
     );
@@ -733,8 +770,10 @@ class _BigChoice extends StatelessWidget {
     final c = context.colors;
     return Pressable(
       onTap: onTap,
+      selected: selected,
+      semanticLabel: label,
       child: AnimatedContainer(
-        duration: motionFast,
+        duration: context.motion(motionFast),
         padding: const EdgeInsets.symmetric(vertical: space16),
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.14) : c.surfaceHigh,
@@ -781,29 +820,37 @@ class _ToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Pressable(
-      onTap: () { HapticFeedback.selectionClick(); onChanged(!value); },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: space16, vertical: space12),
-        decoration: BoxDecoration(
-          color: c.surfaceHigh,
-          borderRadius: BorderRadius.circular(radiusMd),
-          border: Border.all(color: c.hairline),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: value ? color : c.textSecondary),
-            const SizedBox(width: space12),
-            Expanded(
-              child: Text(label,
-                  style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w500)),
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        label: label,
+        child: Pressable(
+          onTap: () { HapticFeedback.selectionClick(); onChanged(!value); },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: space16, vertical: space12),
+            decoration: BoxDecoration(
+              color: c.surfaceHigh,
+              borderRadius: BorderRadius.circular(radiusMd),
+              border: Border.all(color: c.hairline),
             ),
-            Switch(
-              value: value,
-              onChanged: (v) { HapticFeedback.selectionClick(); onChanged(v); },
-              activeThumbColor: color,
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: value ? color : c.textSecondary),
+                const SizedBox(width: space12),
+                Expanded(
+                  child: Text(label,
+                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w500)),
+                ),
+                ExcludeSemantics(
+                  child: Switch(
+                    value: value,
+                    onChanged: (v) { HapticFeedback.selectionClick(); onChanged(v); },
+                    activeThumbColor: color,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

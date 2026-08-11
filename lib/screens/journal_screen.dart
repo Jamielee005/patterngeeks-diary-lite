@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/day_section.dart';
 import '../models/entry_kind.dart';
 import '../models/journal_entry.dart';
+import '../services/check_in_prefs.dart';
 import '../services/journal_store.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/check_in_sheet.dart';
-import '../widgets/entry_detail_sheet.dart';
+import '../widgets/entry_actions.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/ui.dart';
-import '../widgets/week_strip.dart';
+import '../widgets/export_sheet.dart';
+import '../widgets/week_overview.dart';
+import 'calendar_screen.dart';
+import 'search_screen.dart';
 
-/// The journal — a personal, chronological space. A greeting, a quiet week
-/// ribbon, kind filters, and a connected timeline of check-ins.
+/// The journal — a personal, chronological space. A greeting, a quiet "this
+/// week" overview, kind filters, and a connected timeline of check-ins.
 class JournalScreen extends StatefulWidget {
   const JournalScreen({super.key});
 
@@ -20,13 +25,23 @@ class JournalScreen extends StatefulWidget {
   State<JournalScreen> createState() => _JournalScreenState();
 }
 
-class _JournalScreenState extends State<JournalScreen> {
+class _JournalScreenState extends State<JournalScreen> with EntryActions {
   final JournalStore _store = JournalStore();
+  final CheckInPrefs _prefs = CheckInPrefs();
 
   List<JournalEntry> _entries = [];
   bool _loading = true;
   bool _appeared = false;
   EntryKind? _filter;
+
+  // ── EntryActions wiring ─────────────────────────────────────────────────
+  @override
+  JournalStore get store => _store;
+  @override
+  CheckInPrefs get prefs => _prefs;
+  @override
+  void onEntriesChanged(List<JournalEntry> entries) =>
+      setState(() => _entries = entries);
 
   @override
   void initState() {
@@ -35,75 +50,83 @@ class _JournalScreenState extends State<JournalScreen> {
   }
 
   Future<void> _load() async {
-    final entries = await _store.load();
+    final results = await Future.wait([_store.load(), _prefs.load()]);
     if (!mounted) return;
     setState(() {
-      _entries = entries;
+      _entries = results[0] as List<JournalEntry>;
       _loading = false;
     });
+    if (_store.lastLoadRecovered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showJournalMessage(
+              "Some earlier entries couldn't be read and were set aside safely.");
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _appeared = true);
     });
   }
 
   Future<void> _checkIn({EntryKind? initialKind}) async {
-    final entry = await showCheckIn(context, initialKind: initialKind);
+    final entry = await showCheckIn(
+      context,
+      initialKind: initialKind ?? _prefs.lastKind,
+      prefs: _prefs,
+    );
     if (entry == null) return;
     final updated = await _store.add(entry);
-    if (!mounted) return;
-    setState(() => _entries = updated);
-  }
-
-  Future<void> _edit(JournalEntry entry) async {
-    final edited = await showCheckIn(context, existing: entry);
-    if (edited == null) return;
-    final updated = await _store.update(edited);
-    if (!mounted) return;
-    setState(() => _entries = updated);
-  }
-
-  Future<void> _delete(JournalEntry entry) async {
-    final updated = await _store.delete(entry.id);
-    if (!mounted) return;
-    setState(() => _entries = updated);
-  }
-
-  Future<bool> _confirmDelete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this entry?'),
-        content: const Text("This can't be undone."),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: context.colors.danger),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    await _prefs.remember(
+      kind: entry.kind,
+      category: entry.category,
+      sleepHours: entry.sleepHours,
+      medName: entry.medName,
     );
-    return ok ?? false;
+    if (!mounted) return;
+    setState(() => _entries = updated);
+    showJournalMessage('Saved · ${_confirmationFor(entry)}');
   }
 
-  Future<void> _showDetail(JournalEntry entry) async {
-    final action = await showModalBottomSheet<EntryDetailAction>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => EntryDetailSheet(entry: entry),
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case EntryDetailAction.edit:
-        await _edit(entry);
-      case EntryDetailAction.delete:
-        if (await _confirmDelete()) await _delete(entry);
+  // Gentle, supportive confirmation — an acknowledgement, never a reward loop.
+  String _confirmationFor(JournalEntry e) {
+    switch (e.kind) {
+      case EntryKind.event:
+        return e.displayTitle.toLowerCase();
+      case EntryKind.sleep:
+        return 'rest logged';
+      case EntryKind.feeling:
+        return 'how you feel';
+      case EntryKind.medication:
+        return e.medTaken == false ? 'noted as missed' : 'dose noted';
+      case EntryKind.note:
+        return 'note kept';
     }
   }
+
+  // ── Navigation to history surfaces ──────────────────────────────────────
+  Future<void> _openSearch() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => SearchScreen(store: _store, prefs: _prefs),
+    ));
+    await _reloadFromCache(); // reflect edits/deletes made while away
+  }
+
+  Future<void> _openCalendar() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => CalendarScreen(store: _store, prefs: _prefs),
+    ));
+    await _reloadFromCache();
+  }
+
+  Future<void> _openExport() => showExportSheet(context, _entries);
+
+  Future<void> _reloadFromCache() async {
+    final entries = await _store.load();
+    if (mounted) setState(() => _entries = entries);
+  }
+
+  void _selectFilter(EntryKind? k) => setState(() => _filter = k);
 
   List<JournalEntry> get _filtered =>
       _filter == null ? _entries : _entries.where((e) => e.kind == _filter).toList();
@@ -128,18 +151,23 @@ class _JournalScreenState extends State<JournalScreen> {
         child: _loading
             ? const _LoadingView()
             : AnimatedSlide(
-                duration: motionSlow,
+                duration: context.motion(motionSlow),
                 curve: motionEmphasized,
                 offset: _appeared ? Offset.zero : const Offset(0, 0.03),
                 child: AnimatedOpacity(
-                  duration: motionSlow,
+                  duration: context.motion(motionSlow),
                   opacity: _appeared ? 1 : 0,
                   child: RefreshIndicator(
-                    onRefresh: _load,
+                    onRefresh: () {
+                      // A pull-to-refresh should reflect any external change;
+                      // clear the cache so the next load re-reads disk.
+                      _store.invalidate();
+                      return _load();
+                    },
                     color: c.accent,
                     child: _entries.isEmpty
                         ? _EmptyView(onCheckIn: () => _checkIn())
-                        : _content(c),
+                        : _content(),
                   ),
                 ),
               ),
@@ -147,70 +175,142 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
-  Widget _content(AppColors c) {
-    return ListView(
+  Widget _content() {
+    final items = _buildItems();
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(space20, space8, space20, 120),
-      children: [
-        _Header(todayCount: _todayCount),
-        const SizedBox(height: space20),
-        _Panel(child: WeekStrip(entries: _entries)),
-        const SizedBox(height: space20),
-        _FilterRow(
-          selected: _filter,
-          onSelect: (k) => setState(() => _filter = k),
-        ),
-        const SizedBox(height: space24),
-        ..._timeline(c),
-      ],
+      itemCount: items.length,
+      itemBuilder: (context, i) => items[i].build(context, this),
     );
   }
 
-  List<Widget> _timeline(AppColors c) {
+  /// Flattens the screen into a lazy list so the timeline scales to thousands
+  /// of entries — only the visible tiles are ever built.
+  List<_Row> _buildItems() {
+    final rows = <_Row>[
+      _ActionBarRow(),
+      const _GapRow(space12),
+      _WidgetRow(_Header(todayCount: _todayCount)),
+      const _GapRow(space20),
+      _WidgetRow(WeekOverview(entries: _entries)),
+      const _GapRow(space20),
+      _FilterRowItem(selected: _filter),
+      const _GapRow(space24),
+    ];
+
     final entries = _filtered;
     if (entries.isEmpty) {
-      return [
-        Padding(
-          padding: const EdgeInsets.only(top: space40),
-          child: Center(
-            child: Text('No ${_filter!.label.toLowerCase()} entries yet',
-                style: TextStyle(color: c.textMuted)),
-          ),
-        ),
-      ];
+      rows.add(_EmptyFilterRow(kind: _filter!));
+      return rows;
     }
 
-    // Group consecutive entries by calendar day (list is newest-first).
-    final widgets = <Widget>[];
-    DateTime? currentDay;
-    List<JournalEntry> bucket = [];
-
-    void flush() {
-      if (bucket.isEmpty) return;
-      widgets.add(_DayHeader(day: bucket.first.occurredAt));
-      widgets.add(const SizedBox(height: space12));
-      for (int i = 0; i < bucket.length; i++) {
-        widgets.add(EntryTile(
-          entry: bucket[i],
+    // Shared grouping keeps the timeline identical to search and calendar.
+    for (final section in groupEntriesByDay(entries)) {
+      rows.add(_DayHeaderRow(section.day));
+      rows.add(const _GapRow(space12));
+      for (int i = 0; i < section.entries.length; i++) {
+        rows.add(_TileRow(
+          entry: section.entries[i],
           isFirst: i == 0,
-          isLast: i == bucket.length - 1,
-          onTap: () => _showDetail(bucket[i]),
+          isLast: i == section.entries.length - 1,
         ));
       }
-      widgets.add(const SizedBox(height: space16));
+      rows.add(const _GapRow(space16));
     }
-
-    for (final e in entries) {
-      final day = DateTime(e.occurredAt.year, e.occurredAt.month, e.occurredAt.day);
-      if (currentDay == null || day != currentDay) {
-        flush();
-        bucket = [];
-        currentDay = day;
-      }
-      bucket.add(e);
-    }
-    flush();
-    return widgets;
+    return rows;
   }
+}
+
+// ── Lazy row model ─────────────────────────────────────────────────────
+// Each screen row knows how to build itself; the callbacks it needs live on
+// the state, passed in at build time.
+abstract class _Row {
+  const _Row();
+  Widget build(BuildContext context, _JournalScreenState s);
+}
+
+class _WidgetRow extends _Row {
+  const _WidgetRow(this.child);
+  final Widget child;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => child;
+}
+
+class _GapRow extends _Row {
+  const _GapRow(this.height);
+  final double height;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) =>
+      SizedBox(height: height);
+}
+
+class _FilterRowItem extends _Row {
+  const _FilterRowItem({required this.selected});
+  final EntryKind? selected;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => _FilterRow(
+        selected: selected,
+        onSelect: s._selectFilter,
+      );
+}
+
+class _DayHeaderRow extends _Row {
+  const _DayHeaderRow(this.day);
+  final DateTime day;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => _DayHeader(day: day);
+}
+
+class _TileRow extends _Row {
+  const _TileRow({required this.entry, required this.isFirst, required this.isLast});
+  final JournalEntry entry;
+  final bool isFirst;
+  final bool isLast;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => EntryTile(
+        entry: entry,
+        isFirst: isFirst,
+        isLast: isLast,
+        onTap: () => s.showEntryDetail(entry),
+      );
+}
+
+class _ActionBarRow extends _Row {
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => Row(
+        children: [
+          IconActionButton(
+            icon: Icons.search_rounded,
+            semanticLabel: 'Search entries',
+            onTap: s._openSearch,
+          ),
+          const SizedBox(width: space8),
+          IconActionButton(
+            icon: Icons.calendar_month_rounded,
+            semanticLabel: 'Calendar',
+            onTap: s._openCalendar,
+          ),
+          const Spacer(),
+          IconActionButton(
+            icon: Icons.ios_share_rounded,
+            semanticLabel: 'Export your journal',
+            onTap: s._openExport,
+          ),
+        ],
+      );
+}
+
+class _EmptyFilterRow extends _Row {
+  const _EmptyFilterRow({required this.kind});
+  final EntryKind kind;
+  @override
+  Widget build(BuildContext context, _JournalScreenState s) => Padding(
+        padding: const EdgeInsets.only(top: space40),
+        child: Center(
+          child: Text('No ${kind.label.toLowerCase()} entries yet',
+              style: TextStyle(color: context.colors.textMuted)),
+        ),
+      );
 }
 
 // ── Header ─────────────────────────────────────────────────────────────
@@ -259,7 +359,7 @@ class _FilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      height: kMinTapTarget,
       child: ListView(
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
@@ -307,8 +407,10 @@ class _FilterPill extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       haptic: true,
+      selected: selected,
+      semanticLabel: '$label filter',
       child: AnimatedContainer(
-        duration: motionFast,
+        duration: context.motion(motionFast),
         padding: const EdgeInsets.symmetric(horizontal: space16),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -362,26 +464,6 @@ class _DayHeader extends StatelessWidget {
   }
 }
 
-// ── Panel ──────────────────────────────────────────────────────────────
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: space16, vertical: space16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(radiusLg),
-        border: Border.all(color: c.hairline),
-      ),
-      child: child,
-    );
-  }
-}
-
 // ── FAB ────────────────────────────────────────────────────────────────
 class _CheckInFab extends StatelessWidget {
   const _CheckInFab({required this.onTap});
@@ -394,6 +476,7 @@ class _CheckInFab extends StatelessWidget {
       onTap: onTap,
       haptic: true,
       scale: 0.95,
+      semanticLabel: 'Check in — add an entry',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: space24, vertical: space16),
         decoration: BoxDecoration(

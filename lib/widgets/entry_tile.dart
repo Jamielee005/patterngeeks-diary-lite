@@ -33,11 +33,18 @@ class EntryTile extends StatelessWidget {
     final c = context.colors;
     final color = entry.kind.color(c);
     final subtitle = entry.displaySubtitle;
+    final semantic = [
+      _time(entry.occurredAt),
+      entry.displayTitle,
+      if (subtitle.isNotEmpty) subtitle,
+    ].join(', ');
 
     return Pressable(
       onTap: onTap,
       scale: 0.985,
-      child: IntrinsicHeight(
+      semanticLabel: '$semantic. Double tap to open.',
+      child: ExcludeSemantics(
+        child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -104,6 +111,7 @@ class EntryTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
