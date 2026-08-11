@@ -38,7 +38,7 @@ class ExportSheet extends StatefulWidget {
 
 class _ExportSheetState extends State<ExportSheet> {
   _Range _range = _Range.all;
-  ExportFormat _format = ExportFormat.text;
+  ExportFormat _format = ExportFormat.pdf;
   bool _busy = false;
 
   List<JournalEntry> get _filtered {
@@ -188,12 +188,17 @@ class _FormatRow extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  IconData get _icon =>
-      format == ExportFormat.csv ? Icons.table_chart_rounded : Icons.description_rounded;
+  IconData get _icon => switch (format) {
+        ExportFormat.pdf => Icons.picture_as_pdf_rounded,
+        ExportFormat.text => Icons.description_rounded,
+        ExportFormat.csv => Icons.table_chart_rounded,
+      };
 
-  String get _hint => format == ExportFormat.csv
-      ? 'For spreadsheets and records'
-      : 'For reading or sharing with a clinician';
+  String get _hint => switch (format) {
+        ExportFormat.pdf => 'A formatted document to print or send',
+        ExportFormat.text => 'Plain text for reading or sharing',
+        ExportFormat.csv => 'For spreadsheets and records',
+      };
 
   @override
   Widget build(BuildContext context) {

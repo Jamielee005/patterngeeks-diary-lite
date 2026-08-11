@@ -77,4 +77,28 @@ void main() {
       expect(text, contains('No entries in this range.'));
     });
   });
+
+  group('PDF', () {
+    test('produces a valid, non-trivial PDF document', () async {
+      final bytes = await JournalExport.toPdf(entries, generatedAt: generated);
+      // A real PDF starts with the "%PDF" magic bytes.
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+      expect(bytes.length, greaterThan(1000));
+    });
+
+    test('an empty range still yields a valid PDF (no crash)', () async {
+      final bytes = await JournalExport.toPdf(const [], generatedAt: generated);
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+      expect(bytes, isNotEmpty);
+    });
+  });
+
+  test('every export format has a distinct extension and mime type', () {
+    final exts = ExportFormat.values.map((f) => f.extension).toSet();
+    final mimes = ExportFormat.values.map((f) => f.mime).toSet();
+    expect(exts, hasLength(ExportFormat.values.length));
+    expect(mimes, hasLength(ExportFormat.values.length));
+    expect(ExportFormat.pdf.extension, 'pdf');
+    expect(ExportFormat.pdf.mime, 'application/pdf');
+  });
 }
