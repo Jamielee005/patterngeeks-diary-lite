@@ -74,12 +74,7 @@ class EntryDetailSheet extends StatelessWidget {
                 ),
               ),
             ],
-            if (entry.note.trim().isNotEmpty && entry.kind != EntryKind.note) ...[
-              const SizedBox(height: space16),
-              Text(entry.note.trim(),
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.5)),
-            ],
-            if (entry.kind == EntryKind.note) ...[
+            if (entry.note.trim().isNotEmpty) ...[
               const SizedBox(height: space16),
               Text(entry.note.trim(),
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.5)),
@@ -90,7 +85,7 @@ class EntryDetailSheet extends StatelessWidget {
                 Expanded(
                   child: PrimaryButton(
                     label: 'Edit',
-                    icon: Icons.edit_outlined,
+                    icon: Icons.edit_rounded,
                     ghost: true,
                     onPressed: () =>
                         Navigator.of(context).pop(EntryDetailAction.edit),

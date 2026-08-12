@@ -89,7 +89,6 @@ class _CalendarScreenState extends State<CalendarScreen> with EntryActions {
                     IconActionButton(
                       icon: Icons.arrow_back_rounded,
                       semanticLabel: 'Back',
-                      filledSurface: false,
                       onTap: () => Navigator.of(context).pop(),
                     ),
                     const Spacer(),
@@ -99,17 +98,12 @@ class _CalendarScreenState extends State<CalendarScreen> with EntryActions {
                     IconActionButton(
                       icon: Icons.chevron_left_rounded,
                       semanticLabel: 'Previous month',
-                      filledSurface: false,
                       onTap: () => _shiftMonth(-1),
                     ),
-                    Opacity(
-                      opacity: _canGoForward ? 1 : 0.3,
-                      child: IconActionButton(
-                        icon: Icons.chevron_right_rounded,
-                        semanticLabel: 'Next month',
-                        filledSurface: false,
-                        onTap: _canGoForward ? () => _shiftMonth(1) : () {},
-                      ),
+                    IconActionButton(
+                      icon: Icons.chevron_right_rounded,
+                      semanticLabel: 'Next month',
+                      onTap: _canGoForward ? () => _shiftMonth(1) : null,
                     ),
                   ],
                 ),

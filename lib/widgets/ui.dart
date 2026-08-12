@@ -178,39 +178,38 @@ class SoftIconBadge extends StatelessWidget {
   }
 }
 
-/// A round, quiet icon button for headers and navigation — a 48pt tap target
-/// with a soft surface, used for search / calendar / export / back.
+/// A quiet, borderless icon button for headers and navigation — a 48pt tap
+/// target used for search / calendar / export / back / month arrows. Passing a
+/// null [onTap] renders it disabled (dimmed, non-interactive) rather than a
+/// live control that does nothing.
 class IconActionButton extends StatelessWidget {
   const IconActionButton({
     super.key,
     required this.icon,
     required this.onTap,
     required this.semanticLabel,
-    this.filledSurface = true,
   });
 
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String semanticLabel;
-  final bool filledSurface;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final enabled = onTap != null;
     return Pressable(
       onTap: onTap,
       haptic: true,
       semanticLabel: semanticLabel,
-      child: Container(
+      child: SizedBox(
         width: kMinTapTarget,
         height: kMinTapTarget,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: filledSurface ? c.surface : Colors.transparent,
-          shape: BoxShape.circle,
-          border: filledSurface ? Border.all(color: c.hairline) : null,
+        child: Icon(
+          icon,
+          size: 20,
+          color: enabled ? c.textSecondary : c.textMuted.withValues(alpha: 0.4),
         ),
-        child: Icon(icon, size: 20, color: c.textSecondary),
       ),
     );
   }

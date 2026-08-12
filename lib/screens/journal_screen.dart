@@ -148,8 +148,10 @@ class _JournalScreenState extends State<JournalScreen> with EntryActions {
       floatingActionButton: _CheckInFab(onTap: () => _checkIn()),
       body: SafeArea(
         bottom: false,
+        // Local storage loads within a frame, so a spinner would only flash.
+        // Hold a calm blank, then the content fades in via [_appeared].
         child: _loading
-            ? const _LoadingView()
+            ? const SizedBox.shrink()
             : AnimatedSlide(
                 duration: context.motion(motionSlow),
                 curve: motionEmphasized,
@@ -514,7 +516,7 @@ class _EmptyView extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(space24, space40, space24, space24),
+      padding: const EdgeInsets.fromLTRB(space20, space40, space20, space24),
       children: [
         const _Header(todayCount: 0),
         const SizedBox(height: space40),
@@ -548,24 +550,6 @@ class _EmptyView extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _LoadingView extends StatelessWidget {
-  const _LoadingView();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: 26,
-        height: 26,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.4,
-          color: context.colors.accent,
-        ),
-      ),
     );
   }
 }
