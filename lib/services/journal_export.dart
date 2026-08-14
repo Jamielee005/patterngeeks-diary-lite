@@ -1,6 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -245,6 +246,12 @@ class JournalExport {
 
   /// Writes the export to a temporary file and opens the OS share sheet.
   /// Returns false if there was nothing to share.
+  ///
+  /// The actual document bytes are generated on a background isolate via
+  /// [compute] — for "All time" on a diary that's grown to thousands of
+  /// entries, PDF typesetting in particular is real CPU work, and running it
+  /// on the UI isolate would freeze the app (including the busy indicator
+  /// shown while this runs) until it finished.
   static Future<bool> share(
     List<JournalEntry> entries,
     ExportFormat format, {
@@ -253,18 +260,12 @@ class JournalExport {
     if (entries.isEmpty) return false;
     final now = generatedAt ?? DateTime.now();
 
+    final bytes = await compute(runExportJob, ExportJob(entries, format, now));
+
     final stamp = DateFormat('yyyy-MM-dd').format(now);
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/journal-$stamp.${format.extension}');
-
-    if (format == ExportFormat.pdf) {
-      await file.writeAsBytes(await toPdf(entries, generatedAt: now));
-    } else {
-      final content = format == ExportFormat.csv
-          ? toCsv(entries, generatedAt: now)
-          : toReadableText(entries, generatedAt: now);
-      await file.writeAsString(content);
-    }
+    await file.writeAsBytes(bytes);
 
     await Share.shareXFiles(
       [XFile(file.path, mimeType: format.mime)],
@@ -307,5 +308,31 @@ class JournalExport {
       return '"${value.replaceAll('"', '""')}"';
     }
     return value;
+  }
+}
+
+/// The [compute] payload for [JournalExport.share] — bundled into one object
+/// since [compute] passes a single message across the isolate boundary.
+@immutable
+class ExportJob {
+  const ExportJob(this.entries, this.format, this.generatedAt);
+  final List<JournalEntry> entries;
+  final ExportFormat format;
+  final DateTime generatedAt;
+}
+
+/// The [compute] entry point for [JournalExport.share]. Must be a top-level
+/// (or static) function — [compute] spawns it on a background isolate, so it
+/// can't be a closure over instance or local state.
+Future<Uint8List> runExportJob(ExportJob job) async {
+  switch (job.format) {
+    case ExportFormat.pdf:
+      return JournalExport.toPdf(job.entries, generatedAt: job.generatedAt);
+    case ExportFormat.csv:
+      return Uint8List.fromList(
+          utf8.encode(JournalExport.toCsv(job.entries, generatedAt: job.generatedAt)));
+    case ExportFormat.text:
+      return Uint8List.fromList(utf8
+          .encode(JournalExport.toReadableText(job.entries, generatedAt: job.generatedAt)));
   }
 }

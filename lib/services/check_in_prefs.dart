@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/entry_kind.dart';
 
@@ -36,21 +37,27 @@ class CheckInPrefs {
     double? sleepHours,
     String? medName,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    lastKind = kind;
-    await prefs.setString(_kLastKind, kind.id);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      lastKind = kind;
+      await prefs.setString(_kLastKind, kind.id);
 
-    if (category != null && category.isNotEmpty) {
-      lastCategory = category;
-      await prefs.setString(_kLastCategory, category);
-    }
-    if (sleepHours != null) {
-      lastSleepHours = sleepHours;
-      await prefs.setDouble(_kLastSleepHours, sleepHours);
-    }
-    if (medName != null && medName.isNotEmpty) {
-      lastMedName = medName;
-      await prefs.setString(_kLastMedName, medName);
+      if (category != null && category.isNotEmpty) {
+        lastCategory = category;
+        await prefs.setString(_kLastCategory, category);
+      }
+      if (sleepHours != null) {
+        lastSleepHours = sleepHours;
+        await prefs.setDouble(_kLastSleepHours, sleepHours);
+      }
+      if (medName != null && medName.isNotEmpty) {
+        lastMedName = medName;
+        await prefs.setString(_kLastMedName, medName);
+      }
+    } catch (e) {
+      // Documented contract: a remembered default is a convenience, never
+      // something worth failing the check-in that's already been saved.
+      debugPrint('CheckInPrefs: could not remember last choices ($e)');
     }
   }
 }

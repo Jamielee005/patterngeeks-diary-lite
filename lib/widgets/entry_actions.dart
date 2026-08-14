@@ -20,33 +20,64 @@ mixin EntryActions<T extends StatefulWidget> on State<T> {
   /// Called with the new, sorted entry list after any mutation.
   void onEntriesChanged(List<JournalEntry> entries);
 
-  Future<void> showEntryDetail(JournalEntry entry) async {
-    final action = await showModalBottomSheet<EntryDetailAction>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => EntryDetailSheet(entry: entry),
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case EntryDetailAction.edit:
-        await editEntry(entry);
-      case EntryDetailAction.delete:
-        await deleteEntry(entry);
+  bool _navBusy = false;
+
+  /// Runs [action] only if no other guarded navigation from this mixin is
+  /// already in flight. A modal route's barrier blocks taps almost as soon as
+  /// it's pushed, but there's a brief window beforehand where a fast double
+  /// tap could open two routes stacked on each other; this closes it.
+  @protected
+  Future<void> guardNav(Future<void> Function() action) async {
+    if (_navBusy) return;
+    _navBusy = true;
+    try {
+      await action();
+    } finally {
+      _navBusy = false;
     }
   }
+
+  Future<void> showEntryDetail(JournalEntry entry) => guardNav(() async {
+        final action = await showModalBottomSheet<EntryDetailAction>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => EntryDetailSheet(entry: entry),
+        );
+        if (!mounted || action == null) return;
+        switch (action) {
+          case EntryDetailAction.edit:
+            await editEntry(entry);
+          case EntryDetailAction.delete:
+            await deleteEntry(entry);
+        }
+      });
 
   Future<void> editEntry(JournalEntry entry) async {
     final edited = await showCheckIn(context, existing: entry, prefs: prefs);
     if (edited == null) return;
-    final updated = await store.update(edited);
+    List<JournalEntry> updated;
+    try {
+      updated = await store.update(edited);
+    } catch (e) {
+      debugPrint('EntryActions: could not save edit ($e)');
+      if (mounted) showJournalMessage("Couldn't save changes. Please try again.");
+      return;
+    }
     if (!mounted) return;
     onEntriesChanged(updated);
     showJournalMessage('Updated');
   }
 
   Future<void> deleteEntry(JournalEntry entry) async {
-    final updated = await store.delete(entry.id);
+    List<JournalEntry> updated;
+    try {
+      updated = await store.delete(entry.id);
+    } catch (e) {
+      debugPrint('EntryActions: could not delete entry ($e)');
+      if (mounted) showJournalMessage("Couldn't delete. Please try again.");
+      return;
+    }
     if (!mounted) return;
     onEntriesChanged(updated);
     _showUndoDelete(entry);
@@ -71,8 +102,13 @@ mixin EntryActions<T extends StatefulWidget> on State<T> {
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () async {
-            final restored = await store.add(entry);
-            if (mounted) onEntriesChanged(restored);
+            try {
+              final restored = await store.add(entry);
+              if (mounted) onEntriesChanged(restored);
+            } catch (e) {
+              debugPrint('EntryActions: could not restore entry ($e)');
+              if (mounted) showJournalMessage("Couldn't restore the entry.");
+            }
           },
         ),
       ));

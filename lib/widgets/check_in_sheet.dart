@@ -740,7 +740,8 @@ class _MedBody extends StatelessWidget {
           controller: nameController,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(
-            hintText: 'Which medication? (optional)',
+            labelText: 'Medication name (optional)',
+            hintText: 'e.g. Ibuprofen',
             border: OutlineInputBorder(),
             isDense: true,
           ),
@@ -878,6 +879,11 @@ class _NoteField extends StatelessWidget {
       textCapitalization: TextCapitalization.sentences,
       onChanged: (_) => onChanged(),
       decoration: const InputDecoration(
+        // A persistent label (not just hintText, which disappears once
+        // there's a value and isn't reliably exposed as the field's
+        // accessible name) so screen-reader and low-vision users always
+        // know what this field is for.
+        labelText: 'Note',
         hintText: 'Write freely…',
         border: OutlineInputBorder(),
       ),

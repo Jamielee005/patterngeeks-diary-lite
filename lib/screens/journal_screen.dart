@@ -69,24 +69,31 @@ class _JournalScreenState extends State<JournalScreen> with EntryActions {
     });
   }
 
-  Future<void> _checkIn({EntryKind? initialKind}) async {
-    final entry = await showCheckIn(
-      context,
-      initialKind: initialKind ?? _prefs.lastKind,
-      prefs: _prefs,
-    );
-    if (entry == null) return;
-    final updated = await _store.add(entry);
-    await _prefs.remember(
-      kind: entry.kind,
-      category: entry.category,
-      sleepHours: entry.sleepHours,
-      medName: entry.medName,
-    );
-    if (!mounted) return;
-    setState(() => _entries = updated);
-    showJournalMessage('Saved · ${_confirmationFor(entry)}');
-  }
+  Future<void> _checkIn({EntryKind? initialKind}) => guardNav(() async {
+        final entry = await showCheckIn(
+          context,
+          initialKind: initialKind ?? _prefs.lastKind,
+          prefs: _prefs,
+        );
+        if (entry == null) return;
+        List<JournalEntry> updated;
+        try {
+          updated = await _store.add(entry);
+        } catch (e) {
+          debugPrint('JournalScreen: could not save entry ($e)');
+          if (mounted) showJournalMessage("Couldn't save. Please try again.");
+          return;
+        }
+        await _prefs.remember(
+          kind: entry.kind,
+          category: entry.category,
+          sleepHours: entry.sleepHours,
+          medName: entry.medName,
+        );
+        if (!mounted) return;
+        setState(() => _entries = updated);
+        showJournalMessage('Saved · ${_confirmationFor(entry)}');
+      });
 
   // Gentle, supportive confirmation — an acknowledgement, never a reward loop.
   String _confirmationFor(JournalEntry e) {
@@ -105,21 +112,21 @@ class _JournalScreenState extends State<JournalScreen> with EntryActions {
   }
 
   // ── Navigation to history surfaces ──────────────────────────────────────
-  Future<void> _openSearch() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => SearchScreen(store: _store, prefs: _prefs),
-    ));
-    await _reloadFromCache(); // reflect edits/deletes made while away
-  }
+  Future<void> _openSearch() => guardNav(() async {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => SearchScreen(store: _store, prefs: _prefs),
+        ));
+        await _reloadFromCache(); // reflect edits/deletes made while away
+      });
 
-  Future<void> _openCalendar() async {
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => CalendarScreen(store: _store, prefs: _prefs),
-    ));
-    await _reloadFromCache();
-  }
+  Future<void> _openCalendar() => guardNav(() async {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => CalendarScreen(store: _store, prefs: _prefs),
+        ));
+        await _reloadFromCache();
+      });
 
-  Future<void> _openExport() => showExportSheet(context, _entries);
+  Future<void> _openExport() => guardNav(() => showExportSheet(context, _entries));
 
   Future<void> _reloadFromCache() async {
     final entries = await _store.load();
@@ -447,21 +454,11 @@ class _DayHeader extends StatelessWidget {
   const _DayHeader({required this.day});
   final DateTime day;
 
-  String _label() {
-    final now = DateTime.now();
-    final d = DateTime(day.year, day.month, day.day);
-    final today = DateTime(now.year, now.month, now.day);
-    final diff = today.difference(d).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
-    return DateFormat('EEEE, MMM d').format(day);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(left: space4),
-      child: SectionLabel(_label()),
+      child: SectionLabel(dayLabel(day)),
     );
   }
 }

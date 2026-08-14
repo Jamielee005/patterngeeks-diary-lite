@@ -1,4 +1,4 @@
-package com.example.patterngeeks_diary_lite
+package com.patterngeeks.diarylite
 
 import io.flutter.embedding.android.FlutterActivity
 
